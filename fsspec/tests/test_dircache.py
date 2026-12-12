@@ -1,5 +1,6 @@
 import pickle
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -130,3 +131,36 @@ def test_dircache_views_after_reads(max_paths, listings_expiry_time, view):
 
     assert list(getattr(dc, view)()) == expected
     assert list(dc) == keys
+
+
+@pytest.mark.parametrize("operation", ["get", "contains", "iter"])
+@pytest.mark.parametrize(
+    ("elapsed", "wall_jump", "cached"),
+    [(1, 1000, True), (6, -1000, False)],
+)
+def test_dircache_expiry_follows_elapsed_time(
+    monkeypatch, operation, elapsed, wall_jump, cached
+):
+    # The lifetime is an elapsed duration, so a system clock jump must not
+    # expire a fresh listing or keep an old one alive.
+    clock = {"wall": 10_000.0, "elapsed": 0.0}
+    monkeypatch.setattr(
+        "fsspec.dircache.time",
+        SimpleNamespace(time=lambda: clock["wall"], monotonic=lambda: clock["elapsed"]),
+    )
+    dc = DirCache(listings_expiry_time=5)
+    dc["directory"] = []
+
+    clock["wall"] += elapsed + wall_jump
+    clock["elapsed"] += elapsed
+
+    if operation == "get":
+        if cached:
+            assert dc["directory"] == []
+        else:
+            with pytest.raises(KeyError):
+                dc["directory"]
+    elif operation == "contains":
+        assert ("directory" in dc) is cached
+    else:
+        assert list(dc) == (["directory"] if cached else [])
