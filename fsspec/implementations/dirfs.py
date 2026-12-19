@@ -82,6 +82,10 @@ class DirFileSystem(AsyncFileSystem, ChainedFileSystem):
             # join even though _strip_protocol removes it
             suffix = "/" if path.endswith("/") else ""
             path = self._strip_protocol(path)
+            # A leading separator is the root's own boundary: joining it as-is
+            # would leave a doubled separator ("root//sub"), which glob fails
+            # to match when the first component is magic.
+            path = path.lstrip(self.fs.sep)
             if self._guard_dotdot and _escapes_root(path):
                 raise ValueError(
                     f"path {path!r} escapes the {self.path!r} root of the filesystem"

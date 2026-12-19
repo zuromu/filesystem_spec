@@ -736,6 +736,33 @@ def test_glob_with_protocol(dirfs):
     dirfs.fs.glob.assert_called_once_with(f"{PATH}/*", **KWARGS)
 
 
+@pytest.mark.parametrize("backend", ["local", "memory"])
+def test_glob_leading_slash_magic(backend, tmp_path):
+    # https://github.com/fsspec/filesystem_spec/issues/2650: a leading slash
+    # left a doubled separator after the root, which glob does not match when
+    # the first component is magic.
+    if backend == "local":
+        fs = LocalFileSystem()
+        root = str(tmp_path)
+        os.makedirs(os.path.join(root, "sub"))
+        for path in ["top.txt", "sub/f.txt"]:
+            with open(os.path.join(root, path), "w") as f:
+                f.write("x")
+    else:
+        fs = MemoryFileSystem(skip_instance_cache=True)
+        root = f"/dirfs-leading-slash-{tmp_path.name}"
+        fs.makedirs(root + "/sub", exist_ok=True)
+        fs.pipe_file(root + "/top.txt", b"x")
+        fs.pipe_file(root + "/sub/f.txt", b"x")
+
+    dirfs = DirFileSystem(root, fs)
+
+    assert dirfs.cat("/top.txt") == b"x"
+    assert sorted(dirfs.glob("/*.txt")) == ["top.txt"]
+    assert sorted(dirfs.glob("/**/*.txt")) == ["sub/f.txt", "top.txt"]
+    assert sorted(dirfs.expand_path("/**/*.txt")) == ["sub/f.txt", "top.txt"]
+
+
 @pytest.mark.asyncio
 async def test_async_glob_detail(adirfs):
     adirfs.fs._glob.return_value = {
